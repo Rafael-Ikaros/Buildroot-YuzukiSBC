@@ -1,0 +1,15 @@
+config BR2_PACKAGE_EPASS_DRM_APP
+	bool "epass_drm_app"
+	depends on BR2_USE_MMU # fork()
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on !BR2_STATIC_LIBS # shared LVGL
+	depends on BR2_PACKAGE_JPEG_TURBO # LVGL JPEG decoder
+	select BR2_PACKAGE_EPASS_FONTS
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_LIBEVDEV
+	select BR2_PACKAGE_LVGL
+	help
+	  Electronic Pass player for the Rhodes Island hardware. It uses
+	  DRM/KMS, the suniv display engine and Cedrus video decoding.
+
+	  https://github.com/rhodesepass/drm_app_neo

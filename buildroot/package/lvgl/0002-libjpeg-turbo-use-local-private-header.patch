@@ -1,0 +1,12 @@
+Use the matching libjpeg-turbo private header copied into the decoder
+directory by the Buildroot package.
+
+--- a/src/libs/libjpeg_turbo/lv_libjpeg_turbo.c
++++ b/src/libs/libjpeg_turbo/lv_libjpeg_turbo.c
+@@ -13,5 +13,5 @@
+ #include "lv_libjpeg_turbo.h"
+ #include <stdio.h>
+ #include <jpeglib.h>
+-#include <jpegint.h>
++#include "jpegint.h"
+ #include <setjmp.h>

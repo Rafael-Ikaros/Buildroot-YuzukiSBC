@@ -1,5 +1,17 @@
 menu "Target packages"
 
+menu "Rhodes Island electronic pass"
+	source "package/epass_drm_app/Config.in"
+	source "package/epass_applications/Config.in"
+	source "package/epass-fonts/Config.in"
+	source "package/epass_usb_responder/Config.in"
+	source "package/epassctl/Config.in"
+	source "package/epass-test/Config.in"
+	source "package/battery_hwcd/Config.in"
+	source "package/usb_aio_handler/Config.in"
+	source "package/lvgl/Config.in"
+endmenu
+
 	source "package/busybox/Config.in"
 	source "package/skeleton/Config.in"
 	source "package/skeleton-custom/Config.in"
