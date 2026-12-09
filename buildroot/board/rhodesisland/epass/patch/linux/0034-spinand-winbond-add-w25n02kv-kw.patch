@@ -1,0 +1,121 @@
+Subject: [PATCH] mtd: spinand: recognize Winbond W25N02KV and W25N02KW
+
+Use both Winbond device-ID bytes before the legacy one-byte lookup.
+These models use 256 MiB with 128-byte OOB and 8-bit on-die ECC.
+
+Backport the geometry, OOB layout and ECC status decoding from:
+https://github.com/torvalds/linux/blob/v6.12/drivers/mtd/nand/spi/winbond.c
+
+--- a/drivers/mtd/nand/spi/winbond.c
++++ b/drivers/mtd/nand/spi/winbond.c
+@@ -14,6 +14,9 @@
+ #define SPINAND_MFR_WINBOND		0xEF
+ 
+ #define WINBOND_CFG_BUF_READ		BIT(3)
++#define WINBOND_W25N02_ECC_MBF		0x30
++#define WINBOND_W25N02_ECC_STRENGTH	8
++#define WINBOND_W25N02_ECC_5_8_BITFLIPS	(3 << 4)
+ 
+ static SPINAND_OP_VARIANTS(read_cache_variants,
+ 		SPINAND_PAGE_READ_FROM_CACHE_QUADIO_OP(0, 2, NULL, 0),
+@@ -80,6 +83,82 @@
+ 	return spi_mem_exec_op(spinand->spimem, &op);
+ }
+ 
++static int w25n02_ooblayout_ecc(struct mtd_info *mtd, int section,
++			       struct mtd_oob_region *region)
++{
++	if (section > 3)
++		return -ERANGE;
++
++	region->offset = 64 + 16 * section;
++	region->length = 13;
++
++	return 0;
++}
++
++static int w25n02_ooblayout_free(struct mtd_info *mtd, int section,
++				struct mtd_oob_region *region)
++{
++	if (section > 3)
++		return -ERANGE;
++
++	region->offset = 2 + 16 * section;
++	region->length = 14;
++
++	return 0;
++}
++
++static const struct mtd_ooblayout_ops w25n02_ooblayout = {
++	.ecc = w25n02_ooblayout_ecc,
++	.free = w25n02_ooblayout_free,
++};
++
++static int w25n02_ecc_get_status(struct spinand_device *spinand, u8 status)
++{
++	struct spi_mem_op op = SPINAND_GET_FEATURE_OP(WINBOND_W25N02_ECC_MBF,
++						    spinand->scratchbuf);
++	u8 bitflips;
++
++	switch (status & STATUS_ECC_MASK) {
++	case STATUS_ECC_NO_BITFLIPS:
++		return 0;
++	case STATUS_ECC_UNCOR_ERROR:
++		return -EBADMSG;
++	case STATUS_ECC_HAS_BITFLIPS:
++	case WINBOND_W25N02_ECC_5_8_BITFLIPS:
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	if (spi_mem_exec_op(spinand->spimem, &op))
++		return WINBOND_W25N02_ECC_STRENGTH;
++
++	bitflips = spinand->scratchbuf[0] >> 4;
++	if (!bitflips || bitflips > WINBOND_W25N02_ECC_STRENGTH)
++		return WINBOND_W25N02_ECC_STRENGTH;
++
++	return bitflips;
++}
++
++static const struct spinand_info w25n02_spinand_table[] = {
++	SPINAND_INFO("W25N02KV", 0xAA,
++		     NAND_MEMORG(1, 2048, 128, 64, 2048, 40, 1, 1, 1),
++		     NAND_ECCREQ(WINBOND_W25N02_ECC_STRENGTH, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     0,
++		     SPINAND_ECCINFO(&w25n02_ooblayout, w25n02_ecc_get_status)),
++	SPINAND_INFO("W25N02KW", 0xBA,
++		     NAND_MEMORG(1, 2048, 128, 64, 2048, 40, 1, 1, 1),
++		     NAND_ECCREQ(WINBOND_W25N02_ECC_STRENGTH, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     0,
++		     SPINAND_ECCINFO(&w25n02_ooblayout, w25n02_ecc_get_status)),
++};
++
+ static const struct spinand_info winbond_spinand_table[] = {
+ 	SPINAND_INFO("W25M02GV", 0xAB,
+ 		     NAND_MEMORG(1, 2048, 64, 64, 1024, 20, 1, 1, 2),
+@@ -119,8 +198,15 @@
+ 	if (id[1] != SPINAND_MFR_WINBOND)
+ 		return 0;
+ 
+-	ret = spinand_match_and_init(spinand, winbond_spinand_table,
+-				     ARRAY_SIZE(winbond_spinand_table), id[2]);
++	/* W25N02KV shares its first device-ID byte with W25N01GV. */
++	if (id[3] == 0x22 && (id[2] == 0xAA || id[2] == 0xBA))
++		ret = spinand_match_and_init(spinand, w25n02_spinand_table,
++					     ARRAY_SIZE(w25n02_spinand_table),
++					     id[2]);
++	else
++		ret = spinand_match_and_init(spinand, winbond_spinand_table,
++					     ARRAY_SIZE(winbond_spinand_table),
++					     id[2]);
+ 	if (ret)
+ 		return ret;
+ 

@@ -12,8 +12,8 @@
 #   SD:   lower = 容器里 loop 挂载的 /rootfs.squashfs (容器=p2),
 #         /overlay = p3 data 分区(ext4)
 #
-# 数据分区挂不上(首刷/迁移残留/介质损坏)就地重建 -- 相当于数据出厂化,
-# 系统不受影响; 重建再失败才 die。
+# NAND 只在已附加的空 UBI 上新建数据卷。旧数据卷挂不上时使用 tmpfs,
+# 避免把挂载故障当作初始化而格式化旧数据。SD 首刷仍由 preinit 创建 ext4。
 #
 # 用 pivot_root 而不是 chroot: 旧根规整地留在新根的 /rom 下,
 # /proc/mounts 里所有挂载点都可达, S00sdsetup 的 resize2fs 在线扩容
@@ -31,6 +31,17 @@ die() {
     exit 1
 }
 
+mount_nand_overlay() {
+    if mount -t ubifs -o rw,noatime ubi1:rootfs_data /overlay; then
+        return 0
+    fi
+
+    volumes=$(cat /sys/class/ubi/ubi1/volumes_count 2>/dev/null)
+    [ "$volumes" = 0 ] || return 1
+    ubimkvol /dev/ubi1 -N rootfs_data -m || return 1
+    mount -t ubifs -o rw,noatime ubi1:rootfs_data /overlay
+}
+
 mount -t proc proc /proc || die "cannot mount /proc"
 # ubi 工具(libubi/libmtd)靠 /sys/class/ubi、/sys/class/mtd 工作,
 # 不挂 sysfs 会报 "UBI is not present in the system"
@@ -44,17 +55,9 @@ done
 
 case "$root" in
     ubi*)
-        if ! mount -t ubifs -o rw,noatime ubi1:rootfs_data /overlay; then
-            echo "preinit: rootfs_data mount failed, rebuilding data partition" > /dev/kmsg
-            mtdnum=$(sed -n 's/^mtd\([0-9]*\):.*"data"$/\1/p' /proc/mtd)
-            [ -n "$mtdnum" ] || die "no data mtd partition"
-            ubidetach -m "$mtdnum" 2> /dev/null
-            # ubiformat 保留擦除计数和坏块表; 重建后 attach 得到最小空闲号 ubi1
-            ubiformat -y -q "/dev/mtd${mtdnum}" || die "ubiformat data failed"
-            ubiattach -m "$mtdnum" || die "ubiattach data failed"
-            ubimkvol /dev/ubi1 -N rootfs_data -m || die "ubimkvol rootfs_data failed"
-            mount -t ubifs -o rw,noatime ubi1:rootfs_data /overlay \
-                || die "rootfs_data mount failed after rebuild"
+        if ! mount_nand_overlay; then
+            echo "preinit: NAND data unavailable, using a temporary overlay" > /dev/kmsg
+            mount -t tmpfs -o mode=0755 tmpfs /overlay || die "cannot mount temporary overlay"
         fi
         lower=/
         ;;

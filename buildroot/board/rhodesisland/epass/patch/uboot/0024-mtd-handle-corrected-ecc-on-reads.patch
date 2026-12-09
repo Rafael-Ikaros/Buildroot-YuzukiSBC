@@ -1,0 +1,56 @@
+Subject: [PATCH] mtd: accept corrected NAND reads in DFU and mtd commands
+
+mtd_read_oob() reports EUCLEAN when the data was corrected at the ECC
+threshold. A corrected read supplies valid bytes. Keep the read-back
+length and data checks so that DFU still detects actual verification
+failures. Accept the same status when reading back DFU data and
+loading NAND boot files.
+
+diff --git a/cmd/mtd.c b/cmd/mtd.c
+--- a/cmd/mtd.c
++++ b/cmd/mtd.c
+@@ -343,11 +343,14 @@
+ 			continue;
+ 		}
+ 
+-		if (read)
++		if (read) {
+ 			ret = mtd_read_oob(mtd, off, &io_op);
+-		else
++			if (mtd_is_bitflip(ret))
++				ret = 0;
++		} else {
+ 			ret = mtd_special_write_oob(mtd, off, &io_op,
+ 						    write_empty_pages, woob);
++		}
+ 
+ 		if (ret) {
+ 			printf("Failure while %s at offset 0x%llx\n",
+diff --git a/drivers/dfu/dfu_mtd.c b/drivers/dfu/dfu_mtd.c
+--- a/drivers/dfu/dfu_mtd.c
++++ b/drivers/dfu/dfu_mtd.c
+@@ -192,10 +192,13 @@
+ 			continue;
+ 		}
+ 
+-		if (op == DFU_OP_READ)
++		if (op == DFU_OP_READ) {
+ 			ret = mtd_read_oob(mtd, off, &io_op);
+-		else
++			if (mtd_is_bitflip(ret))
++				ret = 0;
++		} else {
+ 			ret = mtd_write_oob(mtd, off, &io_op);
++		}
+ 
+ 		if (ret) {
+ 			printf("Failure while %s at offset 0x%llx\n",
+@@ -223,6 +226,8 @@
+ 			verify_op.oobbuf = NULL;
+ 
+ 			ret = mtd_read_oob(mtd, off, &verify_op);
++			if (mtd_is_bitflip(ret))
++				ret = 0;
+ 			if (ret || verify_op.retlen != io_op.retlen ||
+ 			    memcmp(verify_buf, io_op.datbuf, io_op.retlen)) {
+ 				printf("Write verify failed at offset 0x%llx\n",

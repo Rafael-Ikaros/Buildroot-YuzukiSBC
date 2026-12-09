@@ -38,8 +38,8 @@ For more details, please check [Documentation]
 ## Rhodes Island Electronic Pass
 
 Build the original ePass firmware with `rhodesisland_epass_defconfig`.
-See the [ePass build and deployment guide](docs/ElectronicPass.md) for the SD
-image and the board and panel settings used during boot.
+See the [ePass build and deployment guide](docs/ElectronicPass.md) for onboard
+SPI NAND deployment, board and panel settings, and the SD test image.
 
 ## About Buildroot
 

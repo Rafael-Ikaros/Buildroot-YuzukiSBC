@@ -15,13 +15,28 @@ make -C buildroot O="$HOME/epass-build"
 
 ## 部署
 
-构建完成后，从 `$HOME/epass-build/images/` 取出 `sd_image.img`，用整盘烧录工具写入目标 SD 卡。烧录后打开 `BOOT` 分区的 `env.txt`，在首次上电前按实板填写 `device_rev` 和 `screen`。镜像采用上游的 `device_rev=0.6`、`screen=hsd` 默认值，设备树和屏幕选项以 [FIT 配置](../buildroot/board/rhodesisland/epass/scripts/dtbs.its) 为准。
+### 板载 SPI NAND
 
-SPI NAND 部署使用 `u-boot-sunxi-with-nand-spl.bin`、`boot.itb` 和 `rootfs_ubi.img`。先核对 PCB 版本、屏幕和现有分区，再按原版板卡的 FEL/DFU 流程烧录。[原版烧录说明](https://github.com/rhodesepass/buildroot/tree/5d26cf53d67d983be2b08f456c6535151f00b038#%E7%9B%B4%E6%8E%A5%E7%83%A7%E5%BD%95%E7%B3%BB%E7%BB%9F)
+原版 ePass 的正式安装走板载 SPI NAND。固件可按完整 ID 识别 W25N02KV 和 W25N02KW，也保留上游 W25M02GV 支持。烧录前先核对芯片、PCB 版本 `device_rev` 和屏幕 `screen`。[设备树配置](../buildroot/board/rhodesisland/epass/scripts/dtbs.its)
+
+| 构建产物 | 用途 |
+| --- | --- |
+| `u-boot.bin` | 进入 FEL 后用 XFEL 加载到 RAM，启动 NAND DFU |
+| `u-boot-sunxi-with-nand-spl.bin` | 通过 DFU 的 `uboot` 目标写入引导分区 |
+| `boot.itb` | 通过 DFU 的 `boot` 目标写入内核和设备树 |
+| `rootfs_ubi.img` | 通过 DFU 的 `rootfs` 目标写入系统和 `drm_app_neo` |
+
+按原版 `flash_nand()` 配置实际板卡和屏幕，`flags=0` 保留用户数据分区。引导、启动环境和系统分区会重新写入。三个 DFU 目标写入完成后单独执行 `dfu-util -d 1f3a:1010 -a rootfs -e`，再从板载闪存启动验证。[原版 NAND 烧录流程](https://github.com/rhodesepass/buildroot/blob/5d26cf53d67d983be2b08f456c6535151f00b038/flash.py#L30-L71)
+
+系统会挂载已有的 NAND 数据卷。在数据卷无法挂载时，系统使用 RAM 中的临时 overlay 继续启动，旧分区可留待恢复。串口会记录 `NAND data unavailable, using a temporary overlay`，这时本次运行的设置在重启后丢失。
+
+### SD 卡测试
+
+另有 `sd_image.img` 用于临时启动和排查。在需要走 SD 测试时，从 `$HOME/epass-build/images/` 取出整盘镜像并写入目标卡，再在 `BOOT/env.txt` 中填写实际的 `device_rev` 和 `screen`。镜像默认 `device_rev=0.6`、`screen=hsd`。
 
 ## 实机验证
 
-从串口确认系统启动、板卡和应用档位。用 `modetest -M sun4i-drm -c -p` 核对屏幕模式和刷新率，用 `dmesg` 检查 Cedrus 初始化。按这块屏的分辨率选一段帧率已知的 H.264 素材。
+正式验收使用板载 NAND 启动，在 `/proc/cmdline` 中核对 `root=ubi0:rootfs`。从串口确认系统启动、板卡和应用档位，用 `modetest -M sun4i-drm -c -p` 核对屏幕模式和刷新率，用 `dmesg` 检查 Cedrus 初始化。按这块屏的分辨率选一段帧率已知的 H.264 素材。
 
 固件的 `S01app` 会丢弃标准输出和标准错误。板卡完成首次启动后，可以用临时副本恢复日志，继续通过同一启动脚本运行正常应用。
 
