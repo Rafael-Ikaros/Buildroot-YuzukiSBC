@@ -21,6 +21,38 @@ SPI NAND 部署使用 `u-boot-sunxi-with-nand-spl.bin`、`boot.itb` 和 `rootfs_
 
 ## 实机验证
 
-1. 从串口确认系统完成启动，并核对板卡、屏幕及应用档位。用 `modetest -M sun4i-drm -c -p` 查看屏幕模式和 DRM 平面，查看 `dmesg` 中的 Cedrus 初始化结果。
-2. 播放实际分辨率的 H.264 素材，观察循环、切换素材和操作界面时的出图与响应。记下素材帧率、连续播放的实际帧率和掉帧情况。
-3. 如需区分硬解和画面合成的耗时，可从 `drm_app_neo` 的 CMake 构建目录显式构建 `vdec_selftest`，在实板运行同一素材，记录解码帧数、上屏帧数及平均解码时间。
+从串口确认系统启动、板卡和应用档位。用 `modetest -M sun4i-drm -c -p` 核对屏幕模式和刷新率，用 `dmesg` 检查 Cedrus 初始化。按这块屏的分辨率选一段帧率已知的 H.264 素材。
+
+固件的 `S01app` 会丢弃标准输出和标准错误。板卡完成首次启动后，可以用临时副本恢复日志，继续通过同一启动脚本运行正常应用。
+
+```sh
+sed 's|"\$APP" > /dev/null 2>&1|"$APP" >> /tmp/epass-playback.log 2>\&1|' \
+    /etc/init.d/S01app > /tmp/epass-playback-init
+grep -F '>> /tmp/epass-playback.log 2>&1' /tmp/epass-playback-init
+```
+
+看到一条匹配后，通过当前串口会话启用临时脚本。
+
+```sh
+: > /tmp/epass-playback.log
+/etc/init.d/S01app stop
+/bin/sh /tmp/epass-playback-init start
+```
+
+通过正常界面播放素材，至少采集三个连续播放窗口。应用每成功提交 400 次带视频图层的 DRM 更新就会记录一行 `vstat`。
+
+```sh
+grep -E 'vstat:|drmModeAtomicCommit failed|vdec:|decode.*(error|fail)' /tmp/epass-playback.log
+```
+
+- `avg` 和 `max` 是视频提交间隔，单位为微秒。`1,000,000 / avg` 可估算呈现帧率。从第二个窗口起，可用 `400,000,000 / (399 × avg)` 校正窗口分母。
+- `N frames(skip K)` 中的 `K / N` 给出队列合并跳过的比例。另行检查 DRM 提交错误、解码错误和可见停顿，并操作界面验证响应。换片或暂停的窗口单独记录。
+
+采集结束后恢复原启动方式。
+
+```sh
+/bin/sh /tmp/epass-playback-init stop
+/etc/init.d/S01app start
+```
+
+需要单独测 Cedrus 解码和 DRM 视频平面时，可在应用的 CMake 构建目录运行 `cmake --build . --target vdec_selftest`。在板上停止主程序后运行 `vdec_selftest <同一素材>`，工具会输出解码帧数、上屏帧数和平均解码时间。完整播放的流畅度以正常应用的 `vstat` 和实机观察为准。
